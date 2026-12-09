@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from app.video import probe_audio_peak, render_clip, validate_media_url
+from app.video import probe_audio_peak, render_clip, resolve_stream_url, validate_media_url
 
 
 async def run_job(
@@ -26,7 +26,9 @@ async def run_job(
 ):
     job = jobs[job_id]
     try:
-        validate_media_url(stream_url)
+        job.update(status="resolving", progress=1, message="Reconhecendo o link da Kick e preparando a captura.")
+        media_url = await asyncio.to_thread(resolve_stream_url, stream_url)
+        validate_media_url(media_url)
         if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
             raise RuntimeError("FFmpeg/FFprobe não encontrados no servidor.")
 
@@ -38,7 +40,7 @@ async def run_job(
         segment_pattern = str(output_dir / "segment_%05d.ts")
         command = [
             "ffmpeg", "-hide_banner", "-loglevel", "warning",
-            "-rw_timeout", "15000000", "-i", stream_url,
+            "-rw_timeout", "15000000", "-i", media_url,
             "-t", str(duration_minutes * 60),
             "-map", "0:v:0?", "-map", "0:a:0?",
             "-c", "copy", "-f", "segment",
