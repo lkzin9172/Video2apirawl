@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, HttpUrl
 
@@ -33,8 +34,7 @@ TASKS: dict[str, asyncio.Task] = {}
 
 
 class CreateJob(BaseModel):
-    # This must be an authorized, directly accessible media/HLS URL.
-    # A Kick channel page URL (https://kick.com/name) is NOT a media URL.
+    # Accepts a public Kick live-page URL or an authorized direct HLS URL.
     stream_url: HttpUrl
     duration_minutes: int = Field(default=30, ge=1, le=180)
     min_clip_seconds: int = Field(default=15, ge=5, le=90)
@@ -102,3 +102,16 @@ async def stop_job(job_id: str):
     task.cancel()
     JOBS[job_id]["status"] = "stopping"
     return {"job_id": job_id, "status": "stopping"}
+
+
+@app.get("/api/jobs/{job_id}/clips/{filename}")
+def download_clip(job_id: str, filename: str):
+    if not re.fullmatch(r"clip_\d{3}\.mp4", filename):
+        raise HTTPException(status_code=400, detail="Nome de arquivo inválido.")
+    job_dir = DATA_DIR / job_id
+    if not job_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Job não encontrado.")
+    file_path = job_dir / filename
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Corte ainda não está disponível.")
+    return FileResponse(file_path, media_type="video/mp4", filename=filename)
